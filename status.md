@@ -45,6 +45,15 @@ Leyenda: `Pendiente` · `En progreso` · `Bloqueada` · `Hecha`
 
 **Nota sobre muestras reales:** se encontró un correo `.msg` real suelto en la raíz del proyecto durante HU-01. Se movió a `samples/` (carpeta agregada a `.gitignore`, nunca se sube al repo) para usarla como muestra de pruebas manuales.
 
+## Cambios fuera del backlog
+
+| Fecha | Cambio | Notas |
+|-------|--------|-------|
+| 2026-08-22 | WHOIS del dominio remitente (`info_dominio_remitente`) | `whois_lookup.py` con `python-whois` + respaldo crudo a `whois.registry.co` para la familia `.co`. Rama `feature/whois-dominio-remitente`, PR #1. |
+| 2026-12-23 | Mejoras WHOIS/RDAP y limpieza de URL | Origen: análisis de 114 correos guardados en n8n (faltaba la fecha en 33). **1)** Dominio registrable con la Public Suffix List (`publicsuffixlist==1.1.2.20261223`, sección ICANN, lista empaquetada, sin descargas en ejecución); se quitó la excepción a mano de `.com.co`. Antes `.com.tr`, `.org.uk`, `.com.au`, etc. devolvían solo el sufijo. **2)** Respaldo RDAP cuando WHOIS no trae fecha: servidor del TLD desde el bootstrap de IANA (cache 24 h, reintento a los 5 min si falla), evento `registration`; solo https, sin `rdap.org`. `.co`, `.it` y `.jp` no tienen RDAP: siguen solo con WHOIS. **3)** `From: "x" <>` → dominio desde `Return-Path` y luego `Sender`; si no hay, `null` (antes devolvía el texto con comillas). No se usa `Received` (el HELO lo pone quien envía). **4)** URL sin restos de HTML (`</p>`, `>`, `>.`, `&amp;`): `clean_url()` en `structure_iocs`. Campos nuevos (aditivos) en `info_dominio_remitente`: `fuente_fecha` (`whois`/`rdap`/`ninguna`) y `origen_dominio` (`from`/`return_path`/`sender`/`null`); `whois_ok` sigue significando "hay fecha" (lo usa n8n), ahora sin importar la fuente. Contrato de salida ampliado con `info_dominio_remitente`. Tests: 75 → 129 (red siempre simulada), en verde en Python 3.13 y 3.12 (instalación `--no-deps` limpia, como el Dockerfile). `bandit`: mismos 3 hallazgos previos. `pip-audit`: `publicsuffixlist` sin hallazgos; ver nota de dependencias abajo. |
+
+**Dependencias con CVE nuevos (2026-12-23, previos a este cambio, no corregidos aquí):** `pip-audit` reporta `pypdf 6.16.1` (27), `soupsieve 2.9.2` (4), `dnspython 2.7.0` (2), `werkzeug 3.1.6` (1) y el riesgo aceptado de `d8s-lists`. Actualizarlas en un cambio aparte, con su propia verificación.
+
 ---
 
 ## Backlog futuro (no forma parte de este seguimiento)

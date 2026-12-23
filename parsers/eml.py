@@ -97,6 +97,9 @@ def extract_email_headers(msg):
 
         # Extraer cabeceras estándar
         return_path = msg.get('return-path', None)
+        # Sender: solo de uso interno (respaldo del dominio remitente cuando
+        # el From no trae direccion); no se agrega a cabeceras_email.
+        sender = msg.get('sender', None)
         reply_to = msg.get('reply-to', None)
         x_originating_ip = msg.get('x-originating-ip', None)
         x_mailer = msg.get('x-mailer', None)
@@ -126,12 +129,14 @@ def extract_email_headers(msg):
             "x_originating_ip": x_originating_ip,
             "x_mailer": x_mailer,
             "received_chain": received_chain,
-            "authentication_results": authentication_results
+            "authentication_results": authentication_results,
+            "sender": str(sender) if sender else None
         }
 
     except Exception as e:
         logger.error(f"Error extracting email headers: {str(e)}", exc_info=True)
         return {
+            "sender": None,
             "return_path": None,
             "reply_to": None,
             "x_originating_ip": None,

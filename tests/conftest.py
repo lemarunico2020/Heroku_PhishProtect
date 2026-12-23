@@ -21,6 +21,7 @@ _SAFE_DEFAULT_WHOIS_RESULT = {
     "pais": None,
     "dnssec": None,
     "whois_ok": False,
+    "fuente_fecha": "ninguna",
 }
 
 

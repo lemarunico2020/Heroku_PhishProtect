@@ -29,6 +29,7 @@ def extract_msg_headers(msg):
     try:
         # Inicializar valores por defecto
         return_path = None
+        sender = None
         reply_to = None
         x_originating_ip = None
         x_mailer = None
@@ -43,6 +44,12 @@ def extract_msg_headers(msg):
             return_path_match = re.search(r'Return-Path:\s*(.+?)(?:\r?\n(?=[A-Z][\w-]*:)|\r?\n(?!\s)|$)', header_text, re.IGNORECASE | re.MULTILINE)
             if return_path_match:
                 return_path = return_path_match.group(1).strip()
+
+            # Parsear Sender (solo inicio de linea, para no tomar X-Sender);
+            # uso interno: respaldo del dominio remitente.
+            sender_match = re.search(r'^Sender:[ \t]*(.+)$', header_text, re.IGNORECASE | re.MULTILINE)
+            if sender_match:
+                sender = sender_match.group(1).strip() or None
 
             # Parsear Reply-To
             reply_to_match = re.search(r'Reply-To:\s*(.+?)(?:\r?\n(?=[A-Z][\w-]*:)|\r?\n(?!\s)|$)', header_text, re.IGNORECASE | re.MULTILINE)
@@ -81,12 +88,14 @@ def extract_msg_headers(msg):
             "x_originating_ip": x_originating_ip,
             "x_mailer": x_mailer,
             "received_chain": received_chain,
-            "authentication_results": authentication_results
+            "authentication_results": authentication_results,
+            "sender": sender
         }
 
     except Exception as e:
         logger.error(f"Error extracting MSG headers: {str(e)}", exc_info=True)
         return {
+            "sender": None,
             "return_path": None,
             "reply_to": None,
             "x_originating_ip": None,

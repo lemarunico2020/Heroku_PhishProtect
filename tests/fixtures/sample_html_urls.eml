@@ -1,0 +1,14 @@
+From: Boletin <boletin@ejemplo-dominio-test.com>
+To: destinatario@empresa-cliente-test.com
+Subject: Correo HTML con enlaces
+Date: Wed, 23 Dec 2026 09:00:00 +0000
+Message-ID: <test-html-urls-001@ejemplo-dominio-test.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<html><body>
+<p>Ingrese aqui https://www-banco-test.ejemplo-phish-test.com/?a=1&amp;b=2</p>
+<p>Seguimiento: https://click.ejemplo-envios-test.com/ls/click?upn=abc>.</p>
+<p>Ver tambien https://ejemplo-dominio-test.com/promo.</p>
+</body></html>

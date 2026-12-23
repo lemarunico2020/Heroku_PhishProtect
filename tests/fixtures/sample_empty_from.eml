@@ -1,0 +1,12 @@
+Return-Path: <rebote@envio.atacante-remitente-test.com>
+From: "monkey.org" <>
+To: destinatario@empresa-cliente-test.com
+Subject: Correo con From sin direccion
+Date: Wed, 23 Dec 2026 09:00:00 +0000
+Message-ID: <test-empty-from-001@envio.atacante-remitente-test.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+El From trae solo un nombre visible entre comillas y la direccion vacia.
+El dominio del remitente debe salir del Return-Path.

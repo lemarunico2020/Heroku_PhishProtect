@@ -107,6 +107,52 @@ def filter_recipient_iocs(iocs, recipient_addresses, recipient_domains,
     return filtered_emails, filtered_domains
 
 
+# Restos de HTML que ioc_finder deja pegados a las URL cuando el cuerpo es
+# HTML (ej. "https://x.com/?a=1&amp;b=2</p>", "https://t.co/abc>."): se
+# corta en el primer caracter que no puede ir sin codificar en una URL.
+_URL_CUT_RE = re.compile(r'[<>"\s]|&lt;|&gt;|&quot;', re.IGNORECASE)
+_URL_TRAILING_PUNCT = ".,;:!?'"
+
+
+def clean_url(url):
+    """
+    Limpia una URL extraida de un cuerpo HTML: corta en el primer '<', '>',
+    '"', espacio o entidad &lt;/&gt;/&quot;; cambia '&amp;' por '&' y quita
+    la puntuacion final (y un ')' o ']' final sin pareja). Devuelve '' si
+    no queda nada.
+    """
+    if not isinstance(url, str):
+        return ''
+    cleaned = _URL_CUT_RE.split(url.strip(), maxsplit=1)[0]
+    previous = None
+    while previous != cleaned:
+        previous = cleaned
+        cleaned = re.sub(r'&amp;', '&', cleaned, flags=re.IGNORECASE)
+    while cleaned:
+        last = cleaned[-1]
+        if last in _URL_TRAILING_PUNCT:
+            cleaned = cleaned[:-1]
+        elif last == ')' and cleaned.count('(') < cleaned.count(')'):
+            cleaned = cleaned[:-1]
+        elif last == ']' and cleaned.count('[') < cleaned.count(']'):
+            cleaned = cleaned[:-1]
+        else:
+            break
+    return cleaned
+
+
+def clean_urls(urls):
+    """Aplica clean_url a cada URL, sin vacios ni duplicados."""
+    result = []
+    seen = set()
+    for url in urls:
+        cleaned = clean_url(url)
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
 def structure_iocs(iocs, filtered_emails, filtered_domains):
     """
     Estructura los IOCs en el formato de respuesta
@@ -116,7 +162,7 @@ def structure_iocs(iocs, filtered_emails, filtered_domains):
             "domains": list(filtered_domains),
             "ipv4": list(iocs.get('ipv4s', set())),
             "ipv6": list(iocs.get('ipv6s', set())),
-            "urls": list(iocs.get('urls', set())),
+            "urls": clean_urls(iocs.get('urls', set())),
             "email_addresses": list(filtered_emails),
             "asns": list(iocs.get('asns', set())),
             "cidr_ranges": list(iocs.get('cidr_ranges', set()))
@@ -171,9 +217,33 @@ def guess_originating_ip(received_chain):
     return None
 
 
-def _build_sender_domain_whois_info(email_from):
+def resolve_sender_domain(email_from, email_headers=None):
     """
-    Construye el bloque info_dominio_remitente a partir del header From.
+    Dominio registrable del remitente y de que cabecera salio. Se usa el
+    From; si no trae direccion utilizable (ej. '"monkey.org" <>'), se
+    intenta Return-Path y luego Sender. No se usa la cadena Received: el
+    nombre que anuncia el servidor (HELO) lo pone quien envia y suele ser
+    el del proveedor de envio, no el del remitente.
+    Devuelve (dominio, origen) con origen en from|return_path|sender, o
+    (None, None).
+    """
+    headers = email_headers or {}
+    for origen, valor in (
+        ("from", email_from),
+        ("return_path", headers.get("return_path")),
+        ("sender", headers.get("sender")),
+    ):
+        dominio = whois_lookup.extract_registrable_domain(str(valor) if valor else None)
+        if dominio:
+            return dominio, origen
+    return None, None
+
+
+def _build_sender_domain_whois_info(email_from, email_headers=None):
+    """
+    Construye el bloque info_dominio_remitente a partir del header From
+    (o Return-Path/Sender si el From no trae direccion, ver
+    resolve_sender_domain).
     Defensa en profundidad: whois_lookup ya garantiza no lanzar
     excepciones, pero este try/except adicional asegura que un problema
     de WHOIS jamas tumbe el analisis completo del correo.
@@ -185,27 +255,31 @@ def _build_sender_domain_whois_info(email_from):
     resolucion del nombre ocurre en tiempo de llamada sobre el modulo.
     """
     try:
-        dominio_remitente = whois_lookup.extract_registrable_domain(email_from)
+        dominio_remitente, origen_dominio = resolve_sender_domain(email_from, email_headers)
         whois_info = whois_lookup.lookup_domain_info(dominio_remitente)
         return {
             "dominio_remitente": dominio_remitente,
+            "origen_dominio": origen_dominio,
             "fecha_creacion_dominio": whois_info["fecha_creacion_dominio"],
             "dominio_registrado_en": whois_info["dominio_registrado_en"],
             "pais": whois_info["pais"],
             "dnssec": whois_info["dnssec"],
             "estado_bloqueado": None,
             "whois_ok": whois_info["whois_ok"],
+            "fuente_fecha": whois_info.get("fuente_fecha") or ("whois" if whois_info["whois_ok"] else "ninguna"),
         }
     except Exception as e:
         logger.warning(f"Fallo inesperado construyendo info_dominio_remitente: {str(e)}")
         return {
             "dominio_remitente": None,
+            "origen_dominio": None,
             "fecha_creacion_dominio": None,
             "dominio_registrado_en": None,
             "pais": None,
             "dnssec": None,
             "estado_bloqueado": None,
             "whois_ok": False,
+            "fuente_fecha": "ninguna",
         }
 
 
@@ -248,6 +322,6 @@ def build_analysis_result(file_path, file_type, email_from, email_to, subject, e
             "authentication_results": email_headers["authentication_results"],
             "originating_ip_guess": guess_originating_ip(email_headers["received_chain"])
         },
-        "info_dominio_remitente": _build_sender_domain_whois_info(email_from),
+        "info_dominio_remitente": _build_sender_domain_whois_info(email_from, email_headers),
         "findings": structured_iocs
     }

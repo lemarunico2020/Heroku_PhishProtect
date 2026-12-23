@@ -73,13 +73,31 @@ ANALYSIS_METADATA_SCHEMA = {
     "required": ["analysis_id", "analysis_timestamp", "file_analyzed", "file_type"],
 }
 
+# Lo consume el nodo "Code in JavaScript" de PhishProtect_V_5 (n8n):
+# fecha_creacion_dominio solo se usa si whois_ok es true.
+INFO_DOMINIO_REMITENTE_SCHEMA = {
+    "type": "object",
+    "required": [
+        "dominio_remitente", "origen_dominio", "fecha_creacion_dominio",
+        "dominio_registrado_en", "pais", "dnssec", "estado_bloqueado",
+        "whois_ok", "fuente_fecha",
+    ],
+    "properties": {
+        "whois_ok": {"type": "boolean"},
+        "fuente_fecha": {"enum": ["whois", "rdap", "ninguna"]},
+        "origen_dominio": {"enum": ["from", "return_path", "sender", None]},
+    },
+}
+
 DATA_SCHEMA = {
     "type": "object",
-    "required": ["analysis_metadata", "email_metadata", "cabeceras_email", "findings"],
+    "required": ["analysis_metadata", "email_metadata", "cabeceras_email",
+                 "info_dominio_remitente", "findings"],
     "properties": {
         "analysis_metadata": ANALYSIS_METADATA_SCHEMA,
         "email_metadata": EMAIL_METADATA_SCHEMA,
         "cabeceras_email": CABECERAS_EMAIL_SCHEMA,
+        "info_dominio_remitente": INFO_DOMINIO_REMITENTE_SCHEMA,
         "findings": FINDINGS_SCHEMA,
     },
 }
