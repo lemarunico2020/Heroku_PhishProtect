@@ -38,6 +38,16 @@
 # de runtime (requests solo es un extra opcional "update" que no se usa),
 # trae la lista empaquetada: no descarga nada en tiempo de ejecucion. Para
 # actualizar la lista, subir la version del paquete. Licencia MPL-2.0.
+#
+# Actualizacion de seguridad (2026-12-23, pip-audit): dnspython
+# 2.7.0 -> 2.9.2 (2 CVE), pypdf 6.16.1 -> 7.4.2 (27 CVE; la 7.x no cambia
+# PdfReader, reader.pages ni extract_text, que es lo unico que se usa),
+# soupsieve 2.9.2 -> 4.1.6 (4 CVE; sus cambios incompatibles son de
+# selectores CSS y la API solo usa BeautifulSoup(...).get_text()) y
+# Werkzeug 3.1.6 -> 3.1.9 (1 CVE). Ninguna agrega dependencias nuevas en
+# Python 3.12. soupsieve >= 3.0.2 exige Python >= 3.11.5 (la imagen usa
+# 3.12). Queda solo el riesgo aceptado de d8s-lists (sin version
+# corregida).
 attrs==25.1.0
 beautifulsoup4==4.12.3
 blinker==1.9.0
@@ -53,7 +63,7 @@ d8s-math==0.7.0
 d8s-strings==0.5.0
 d8s-uuids==0.6.0
 dictdiffer==0.9.0
-dnspython==2.7.0
+dnspython==2.9.2
 easygui==0.98.3
 ebcdic==1.1.1
 email_validator==2.2.0
@@ -80,15 +90,15 @@ pcodedmp==1.2.6
 publicsuffixlist==1.1.2.20261223
 pycparser==3.0
 pyparsing==3.0.9
-pypdf==6.16.1
+pypdf==7.4.2
 python-dateutil==2.9.0.post0
 python-whois==0.9.6
 red-black-tree-mod==1.20
 RTFDE==0.1.2.2
 six==1.17.0
 sortedcontainers==2.4.0
-soupsieve==2.9.2
+soupsieve==4.1.6
 typeguard==4.4.2
 typing_extensions==4.12.2
 tzlocal==5.4.4
-Werkzeug==3.1.6
+Werkzeug==3.1.9

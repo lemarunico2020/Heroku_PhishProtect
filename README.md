@@ -26,18 +26,25 @@ El servicio está diseñado para integrarse fácilmente en flujos de trabajo de 
 - ✅ **IP de origen probable**: `data.cabeceras_email.originating_ip_guess` expone la primera IP pública encontrada recorriendo la cadena `Received` desde el salto más cercano al origen, excluyendo rangos privados/reservados/loopback/multicast.
 - ✅ **Búsqueda de IOCs en adjuntos de texto**: el texto visible de adjuntos `.txt`/`.html` (por debajo del límite de tamaño de adjunto) también se analiza en busca de IOCs. El HTML se procesa solo con `html.parser` (sin renderizar, sin resolver recursos externos) para extraer texto visible de forma segura.
 - ✅ **Búsqueda de IOCs en adjuntos PDF**: el texto de adjuntos `.pdf` (primeras 20 páginas, con timeout de 5s por adjunto en plataformas Unix) también se analiza en busca de IOCs. Un PDF corrupto o que exceda el timeout no interrumpe el análisis del correo.
+- ✅ **Edad del dominio remitente**: `data.info_dominio_remitente` trae la fecha de creación del dominio registrable del remitente, consultada por WHOIS y, si WHOIS no la trae, por RDAP (ver [Dominio del remitente](#dominio-del-remitente-whois--rdap)).
+- ✅ **URL limpias**: las URL extraídas de cuerpos HTML se entregan sin restos de etiquetas ni entidades (`</p>`, `>`, `&amp;`, puntuación final).
 
 ## Requisitos
 
-- Python 3.9+
+- Python 3.11.5+ (la imagen de producción usa `python:3.12-slim`; `soupsieve` 4 exige 3.11.5 o superior y `dnspython` 2.9, 3.11 o superior)
 - Flask 3.1.0+
 - IOC Finder 7.3.0+
 - Python-dateutil
 - Email-validator
 - Extract-msg (para archivos MSG)
 - BeautifulSoup4 (para extracción de texto de adjuntos HTML)
-- Pypdf (para extracción de texto de adjuntos PDF)
+- Pypdf 7 (para extracción de texto de adjuntos PDF)
+- Python-whois y publicsuffixlist (para la edad del dominio remitente)
 - Gunicorn (para producción)
+
+Las versiones exactas, incluidas todas las dependencias transitivas, están en `requirements.txt`.
+
+**Salida a internet que necesita el servicio** (para `info_dominio_remitente`): puerto 43/TCP hacia los servidores WHOIS de cada registro, y HTTPS hacia `data.iana.org` y los servidores RDAP de cada TLD. Si están bloqueados, el análisis no falla: esos campos vuelven vacíos (`whois_ok: false`).
 
 ## Instalación y Despliegue
 
@@ -88,18 +95,27 @@ El `.dockerignore` excluye del build todo lo que no hace falta en runtime (`.git
 
 ```bash
 # Clonar el repositorio
-git clone https://github.com/tu-usuario/phishprotect.git
-cd phishprotect
+git clone https://github.com/lemarunico2020/Heroku_PhishProtect.git
+cd Heroku_PhishProtect
 
 # Crear entorno virtual
 python -m venv venv
 source venv/bin/activate  # En Windows: venv\Scripts\activate
 
-# Instalar dependencias
-pip install -r requirements.txt
+# Instalar dependencias (igual que la imagen de producción)
+pip install --no-deps -r requirements.txt
 
 # Ejecutar la aplicación
 python app.py
+```
+
+**Pruebas y auditoría** (las pruebas nunca salen a la red: WHOIS y RDAP están simulados):
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+bandit -q -r . -x ./tests
+pip-audit -r requirements.txt --no-deps --disable-pip
 ```
 
 ## Estructura del proyecto
@@ -111,7 +127,8 @@ app.py               # Punto de entrada: crea la app Flask y registra el bluepri
 settings.py           # Configuración: logging, API Key, límites de tamaño, allowlist
 responses.py          # Helpers de formato de respuesta HTTP/JSON
 auth.py               # Decorador require_api_key (hmac.compare_digest)
-iocs.py                # Búsqueda/filtrado/estructuración de IOCs y ensamblado del resultado final
+iocs.py                # Búsqueda/filtrado/estructuración de IOCs, limpieza de URL y ensamblado del resultado final
+whois_lookup.py        # Dominio registrable (Public Suffix List) y fecha de creación por WHOIS/RDAP
 routes.py             # Endpoints Flask (Blueprint)
 parsers/
   eml.py               # Parseo y análisis de archivos EML
@@ -195,6 +212,17 @@ curl -X POST -F "email_file=@correo_sospechoso.eml" -H "X-API-Key: tu-api-key" h
       "authentication_results": "spf=fail ...",
       "originating_ip_guess": "203.0.113.10"
     },
+    "info_dominio_remitente": {
+      "dominio_remitente": "dominio-sospechoso.com",
+      "origen_dominio": "from",
+      "fecha_creacion_dominio": "2025-09-04",
+      "dominio_registrado_en": "Registrador Ejemplo, Inc.",
+      "pais": "US",
+      "dnssec": "unsigned",
+      "estado_bloqueado": null,
+      "whois_ok": true,
+      "fuente_fecha": "whois"
+    },
     "findings": {
       "network_indicators": {
         "domains": ["dominio-malicioso.com", "servidor-c2.net"],
@@ -222,7 +250,23 @@ curl -X POST -F "email_file=@correo_sospechoso.eml" -H "X-API-Key: tu-api-key" h
 }
 ```
 
-`originating_ip_guess`, `cabeceras_email` y los campos de `findings` distintos de `domains`/`ipv4`/`urls`/`email_addresses`/`md5_hashes`/`sha256_hashes` son adiciones incrementales al contrato original — nunca se elimina ni renombra una clave existente (ver [docs/sprints-historias-usuario.md](docs/sprints-historias-usuario.md), restricción no negociable de todas las HU).
+`originating_ip_guess`, `cabeceras_email`, `info_dominio_remitente` (y dentro de él `origen_dominio` y `fuente_fecha`, agregados en diciembre de 2026) y los campos de `findings` distintos de `domains`/`ipv4`/`urls`/`email_addresses`/`md5_hashes`/`sha256_hashes` son adiciones incrementales al contrato original — nunca se elimina ni renombra una clave existente (ver [docs/sprints-historias-usuario.md](docs/sprints-historias-usuario.md), restricción no negociable de todas las HU).
+
+## Dominio del remitente (WHOIS / RDAP)
+
+`data.info_dominio_remitente` informa la edad del dominio del remitente (un dominio recién creado es una señal de phishing). Así se calcula:
+
+1. **Dominio**: se toma la dirección del `From`. Si viene sin dirección (por ejemplo `"monkey.org" <>`), se usa el `Return-Path` y luego el `Sender`; si ninguno trae dominio, `dominio_remitente` es `null`. No se usa la cadena `Received`: el nombre que anuncia el servidor lo pone quien envía y suele ser el del proveedor de envío. `origen_dominio` indica de qué cabecera salió (`from`, `return_path`, `sender` o `null`).
+2. **Dominio registrable**: se calcula con la Public Suffix List (sección ICANN, paquete `publicsuffixlist`, lista empaquetada y fija con la versión del paquete). Ejemplos: `mail.empresa.com.tr` → `empresa.com.tr`, `sea.chrysalis.com.co` → `chrysalis.com.co`. Para actualizar la lista se sube la versión del paquete.
+3. **Fecha de creación**, en este orden, hasta obtenerla:
+   - WHOIS con `python-whois` (2 intentos, 5 s cada uno);
+   - para `.co` y sus subdominios (`.com.co`, `.edu.co`...), WHOIS directo a `whois.registry.co`;
+   - RDAP: el servidor del TLD se toma del bootstrap oficial de IANA (`https://data.iana.org/rdap/dns.json`, en caché 24 h; si falla, se reintenta a los 5 min) y la fecha es el evento `registration`. Solo HTTPS, respuesta de hasta 1 MB, sin pasar por `rdap.org`.
+4. `fuente_fecha` dice de dónde salió la fecha (`whois`, `rdap` o `ninguna`). `whois_ok` es `true` cuando hay fecha, sea cual sea la fuente.
+
+El resultado se guarda en caché 24 h por dominio (en memoria de cada worker). Una falla de WHOIS o RDAP nunca interrumpe el análisis del correo: los campos vuelven en `null` y `whois_ok: false`. En el peor caso la consulta suma unos 25 s a la primera solicitud de un dominio nuevo, por debajo del `GUNICORN_TIMEOUT` por defecto (60 s).
+
+Límites conocidos: `.co`, `.it` y `.jp` no tienen RDAP (para ellos solo cuenta WHOIS); `.au` publica el dominio por RDAP pero sin fecha de registro; `.es` no tiene RDAP; un dominio dado de baja no tiene fecha en ninguna fuente.
 
 ## Página principal
 
@@ -292,9 +336,13 @@ Este servicio está diseñado para análisis de seguridad. Ten en cuenta:
 - Elimina los archivos temporales después del análisis.
 - Implementa logs detallados para auditoría.
 
+### Dependencias y auditoría
+
+Las dependencias se auditan con `pip-audit` y el código con `bandit`. Última auditoría: 2026-12-23. Ese día se actualizaron `dnspython` 2.7.0 → 2.9.2, `pypdf` 6.16.1 → 7.4.2, `soupsieve` 2.9.2 → 4.1.6 y `Werkzeug` 3.1.6 → 3.1.9 para cerrar 34 vulnerabilidades publicadas; después de eso `pip-audit` solo reporta el riesgo aceptado de abajo.
+
 ### Riesgos de dependencias aceptados
 
-- **`d8s-lists==0.8.0`** aparece en `pip-audit` bajo el advisory `PYSEC-2022-43027`, sin versión corregida disponible (el advisory cubre todas las versiones publicadas, sin un evento de "fixed" registrado). El backdoor real que originó el advisory estaba en una dependencia con otro nombre, `democritus-dicts` v0.1.0 (el proyecto completo se renombró de `democritus-*` a `d8s-*` tras el incidente). Se verificó que **ningún paquete `democritus-*` está presente** en el árbol de dependencias instalado, y que `d8s-lists` depende de `d8s-dicts` (el paquete renombrado, no el comprometido). Se acepta como riesgo residual, revisado el 2026-08-13; se re-evalúa si `ioc-finder` deja de depender de `d8s-lists` en una futura versión.
+- **`d8s-lists==0.8.0`** aparece en `pip-audit` bajo el advisory `PYSEC-2022-43027`, sin versión corregida disponible (el advisory cubre todas las versiones publicadas, sin un evento de "fixed" registrado). El backdoor real que originó el advisory estaba en una dependencia con otro nombre, `democritus-dicts` v0.1.0 (el proyecto completo se renombró de `democritus-*` a `d8s-*` tras el incidente). Se verificó que **ningún paquete `democritus-*` está presente** en el árbol de dependencias instalado, y que `d8s-lists` depende de `d8s-dicts` (el paquete renombrado, no el comprometido). Se acepta como riesgo residual, revisado el 2026-08-13 y de nuevo el 2026-12-23; se re-evalúa si `ioc-finder` deja de depender de `d8s-lists` en una futura versión.
 
 ## Contribuir
 
