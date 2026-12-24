@@ -18,6 +18,7 @@ from iocs import (
     process_iocs_with_attachments,
     structure_iocs,
     build_analysis_result,
+    build_recipients,
 )
 from parsers.attachments import extract_attachment_text
 
@@ -357,6 +358,14 @@ def analyze_eml(eml_path):
                     if '@' in addr:
                         recipient_domains.add(addr.split('@')[1].strip('>'))
 
+        # Destinatarios originales separados por tipo (Para, CC, CCO, Delivered-To)
+        recipients = build_recipients(
+            para=msg.get_all('to') or [],
+            cc=msg.get_all('cc') or [],
+            cco=msg.get_all('bcc') or [],
+            delivered_to=(msg.get_all('delivered-to') or []) + (msg.get_all('x-original-to') or []),
+        )
+
         # Extraer datos del email
         email_body = extract_body(msg)
         if not email_body:
@@ -397,7 +406,8 @@ def analyze_eml(eml_path):
             str(msg.get("to", "")),
             str(msg.get("subject", "")),
             email_date, email_body, attachments,
-            auth_results, email_headers, structured_iocs
+            auth_results, email_headers, structured_iocs,
+            recipients=recipients
         )
 
         logger.info("Análisis completado con éxito")

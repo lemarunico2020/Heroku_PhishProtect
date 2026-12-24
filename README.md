@@ -193,6 +193,13 @@ curl -X POST -F "email_file=@correo_sospechoso.eml" -H "X-API-Key: tu-api-key" h
     "email_metadata": {
       "from": "remitente@dominio-sospechoso.com",
       "to": "destinatario@empresa.com",
+      "destinatarios": {
+        "para": ["destinatario@empresa.com"],
+        "cc": [],
+        "cco": [],
+        "delivered_to": [],
+        "todos": ["destinatario@empresa.com"]
+      },
       "subject": "Actualización de seguridad urgente",
       "date": "2026-08-15T10:15:30+00:00",
       "body_extracted": true,
@@ -251,6 +258,23 @@ curl -X POST -F "email_file=@correo_sospechoso.eml" -H "X-API-Key: tu-api-key" h
 ```
 
 `originating_ip_guess`, `cabeceras_email`, `info_dominio_remitente` (y dentro de él `origen_dominio` y `fuente_fecha`, agregados en diciembre de 2026) y los campos de `findings` distintos de `domains`/`ipv4`/`urls`/`email_addresses`/`md5_hashes`/`sha256_hashes` son adiciones incrementales al contrato original — nunca se elimina ni renombra una clave existente (ver [docs/sprints-historias-usuario.md](docs/sprints-historias-usuario.md), restricción no negociable de todas las HU).
+
+## Destinatarios originales
+
+`email_metadata.destinatarios` trae a quiénes iba el correo analizado, separados por tipo, como listas de direcciones en minúscula, sin nombre visible y sin repetir:
+
+| Campo | Origen en .eml | Origen en .msg |
+|-------|----------------|----------------|
+| `para` | Cabecera `To` | Destinatarios de tipo Para |
+| `cc` | Cabecera `Cc` | Destinatarios de tipo CC |
+| `cco` | Cabecera `Bcc` (casi nunca llega en un correo recibido) | Destinatarios de tipo CCO |
+| `delivered_to` | `Delivered-To` y `X-Original-To` | Las mismas cabeceras, si el .msg trae las cabeceras de transporte |
+| `todos` | Unión de los cuatro anteriores, en ese orden | Igual |
+
+- Las comas dentro del nombre (`"Pérez, Ana" <ana@empresa.com>`) se respetan.
+- `delivered_to` sirve cuando el correo llegó por copia oculta o por una lista de distribución: dice qué buzón lo recibió de verdad.
+- Quien **reporta** el correo a PhishProtect no está aquí: puede ser distinto del destinatario original y lo agrega el flujo de n8n (`reportado_por`).
+- El campo `to` de siempre no cambia (texto tal como venía), por compatibilidad.
 
 ## Dominio del remitente (WHOIS / RDAP)
 

@@ -18,8 +18,35 @@ from iocs import (
     process_iocs_with_attachments,
     structure_iocs,
     build_analysis_result,
+    build_recipients,
 )
 from parsers.attachments import extract_attachment_text
+
+
+def recipients_from_msg(msg_recipients, header=None):
+    """
+    Agrupa los destinatarios de un MSG por tipo. extract_msg marca cada
+    destinatario con type: 1 = Para, 2 = CC, 3 = CCO (se usan los 4 bits
+    bajos, como indica la documentacion de extract_msg). Si el MSG trae las
+    cabeceras de transporte, tambien toma Delivered-To / X-Original-To.
+    """
+    groups = {1: [], 2: [], 3: []}
+    for recipient in msg_recipients or []:
+        email_addr = getattr(recipient, 'email', None)
+        if not email_addr:
+            continue
+        try:
+            kind = int(getattr(recipient, 'type', 1)) & 0xF
+        except (TypeError, ValueError):
+            kind = 1
+        groups.get(kind, groups[1]).append(email_addr)
+    delivered = []
+    if header is not None:
+        try:
+            delivered = (header.get_all('Delivered-To') or []) + (header.get_all('X-Original-To') or [])
+        except Exception:
+            delivered = []
+    return build_recipients(para=groups[1], cc=groups[2], cco=groups[3], delivered_to=delivered)
 
 
 def extract_msg_headers(msg):
@@ -181,6 +208,13 @@ def analyze_msg(msg_path):
                 if '@' in addr:
                     recipient_domains.add(addr.split('@')[1])
 
+        # Destinatarios originales separados por tipo (Para, CC, CCO, Delivered-To)
+        try:
+            msg_header = getattr(msg, 'header', None)
+        except Exception:
+            msg_header = None
+        recipients = recipients_from_msg(msg.recipients, msg_header)
+
         # Extraer datos del email
         email_body = msg.body
         if email_body and len(email_body) > settings.MAX_CONTENT_ANALYSIS_SIZE:
@@ -231,7 +265,8 @@ def analyze_msg(msg_path):
             "; ".join([r.email for r in msg.recipients if hasattr(r, 'email') and r.email]),
             msg.subject if msg.subject else "",
             email_date, email_body, attachments_info,
-            auth_results, msg_headers, structured_iocs
+            auth_results, msg_headers, structured_iocs,
+            recipients=recipients
         )
 
         logger.info("Análisis completado con éxito")

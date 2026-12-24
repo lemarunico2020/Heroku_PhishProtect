@@ -6,6 +6,7 @@ import hashlib
 import re
 import ipaddress
 from datetime import datetime, timezone
+from email.utils import getaddresses
 
 from ioc_finder import find_iocs
 import ioc_fanger
@@ -90,6 +91,45 @@ def process_iocs_with_attachments(iocs, attachments):
     iocs['sha1s'] = attachment_sha1s
     iocs['sha256s'] = attachment_sha256s
     return iocs
+
+
+def _normalize_address_list(values):
+    """
+    Convierte valores de cabecera o direcciones sueltas en una lista de
+    direcciones de correo limpias (minusculas, sin nombre visible, sin
+    repetir, en el orden en que aparecen). Usa email.utils.getaddresses,
+    que respeta las comas dentro del nombre ("Perez, Ana <ana@x.com>").
+    """
+    result = []
+    seen = set()
+    for _, addr in getaddresses([str(v) for v in (values or []) if v]):
+        addr = (addr or '').strip().strip('<>').lower()
+        if '@' not in addr or addr in seen:
+            continue
+        seen.add(addr)
+        result.append(addr)
+    return result
+
+
+def build_recipients(para=None, cc=None, cco=None, delivered_to=None):
+    """
+    Destinatarios originales del correo analizado, separados por tipo.
+    'todos' une para, cc, cco y delivered_to sin repetir. Quien reporta
+    el correo a PhishProtect NO esta aqui: lo agrega el flujo de n8n.
+    """
+    recipients = {
+        "para": _normalize_address_list(para),
+        "cc": _normalize_address_list(cc),
+        "cco": _normalize_address_list(cco),
+        "delivered_to": _normalize_address_list(delivered_to),
+    }
+    todos = []
+    for key in ("para", "cc", "cco", "delivered_to"):
+        for addr in recipients[key]:
+            if addr not in todos:
+                todos.append(addr)
+    recipients["todos"] = todos
+    return recipients
 
 
 def filter_recipient_iocs(iocs, recipient_addresses, recipient_domains,
@@ -284,7 +324,8 @@ def _build_sender_domain_whois_info(email_from, email_headers=None):
 
 
 def build_analysis_result(file_path, file_type, email_from, email_to, subject, email_date,
-                         email_body, attachments, auth_results, email_headers, structured_iocs):
+                         email_body, attachments, auth_results, email_headers, structured_iocs,
+                         recipients=None):
     """
     Construye el resultado final del análisis
     """
@@ -302,6 +343,7 @@ def build_analysis_result(file_path, file_type, email_from, email_to, subject, e
         "email_metadata": {
             "from": email_from,
             "to": email_to,
+            "destinatarios": recipients if recipients is not None else build_recipients(),
             "subject": subject,
             "date": email_date,
             "body_extracted": bool(email_body),
